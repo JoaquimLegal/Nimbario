@@ -4,14 +4,16 @@ from typing import Any, Literal
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
-from . import jobs
+from . import drive_login, jobs
 from . import storage as s
 
 server = FastMCP(
     "Nimbário",
     instructions=(
-        "Call connection_status on first use. SETUP_REQUIRED means the user must authorize a storage "
-        "profile in their terminal. Return background job IDs immediately and explain how to receive "
+        "Call connection_status on first use. To connect Google Drive, call start_drive_login and show its "
+        "link. Open the browser only when asked. The user grants consent on Google's website. Ask them "
+        "to configure their desktop OAuth client locally if credentials are needed. "
+        "Return background job IDs immediately and explain how to receive "
         "completion. Use completion_events on the next relevant turn instead of polling. For local "
         "space release, offer release_command after a completed full backup. The terminal handles verification and confirmation."
     ),
@@ -27,7 +29,22 @@ def limit(number):
 @server.tool(annotations=READ)
 def connection_status(profile: str = "default") -> dict[str, Any]:
     """Check first-run requirements and tell the user how to authorize their provider."""
-    return s.doctor(profile)
+    result = s.doctor(profile)
+    if result.get("code") == "SETUP_REQUIRED":
+        result["google_drive_login"] = drive_login.status(profile)
+    return result
+
+
+@server.tool(annotations=WRITE)
+def start_drive_login(profile: str = "default", open_browser: bool = False) -> dict[str, Any]:
+    """Start Google Drive authorization and return its local browser link. Open it only if the user requested it."""
+    return drive_login.begin(profile, open_browser)
+
+
+@server.tool(annotations=READ)
+def drive_login_status(profile: str = "default") -> dict[str, Any]:
+    """Check Google Drive authorization after the user finishes consenting in the browser."""
+    return drive_login.status(profile)
 
 
 @server.tool(annotations=READ)

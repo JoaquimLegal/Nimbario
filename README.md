@@ -7,7 +7,7 @@ Guarde projetos na nuvem, envie arquivos comuns e deixe a IA recuperar apenas o 
 Requer Python 3.11+, [uv](https://docs.astral.sh/uv/), [rclone](https://rclone.org/install/) e [restic](https://restic.net/).
 
 ```bash
-uv tool install 'git+https://github.com/JoaquimLegal/Nimbario.git@v0.1.0'
+uv tool install 'git+https://github.com/JoaquimLegal/Nimbario.git@v0.1.1'
 nimbario doctor
 ```
 
@@ -15,20 +15,21 @@ Em uma cópia local, use `uv sync` e `uv run nimbario`, ou `uv tool install --ed
 
 ## Primeira conexão
 
-Use uma conta do Google existente. Crie um cliente OAuth de aplicativo para computador em um projeto do Google Cloud com a Drive API habilitada, depois execute o comando abaixo. No menu do rclone, configure um remoto chamado `drive` e autorize pelo navegador. O rclone documenta a retirada do cliente OAuth compartilhado. [Credencial própria no rclone](https://rclone.org/drive/#making-your-own-client-id)
+Use sua conta do Google existente. Habilite a Drive API, crie um cliente OAuth do tipo **App para computador** no Google Cloud e baixe o JSON. Na primeira configuração, indique o arquivo e a pasta que a IA pode usar. O Nimbário abre a aba e também imprime o link de login. [Credenciais do Google Cloud](https://console.cloud.google.com/apis/credentials) · [Credencial própria no rclone](https://rclone.org/drive/#making-your-own-client-id)
 
 ```bash
-nimbario setup --configure --remote drive: --root ~/Projetos
+nimbario drive-login --credentials ~/Downloads/cliente.json --root ~/Projetos --open
+nimbario drive-login-status
 ```
 
-- **Acesso à conta.** Escolha o escopo `drive` no rclone para listar e organizar arquivos em toda a área acessível à sua conta. Esse escopo dá acesso de leitura e gravação. Para um cofre isolado, use `drive.file` e mantenha o mesmo cliente OAuth em outras instalações. A conta gratuita compartilha até 15 GB entre Drive, Gmail e Fotos. [Escopos do Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) · [Armazenamento Google](https://support.google.com/googleone/answer/9312312?hl=pt-BR)
+- **Acesso à conta.** O escopo padrão `drive` permite listar e organizar todos os arquivos acessíveis à sua conta. Para limitar o acesso aos arquivos autorizados ao aplicativo, use `--scope drive.file` e mantenha o mesmo cliente OAuth em outras instalações. A conta gratuita compartilha até 15 GB entre Drive, Gmail e Fotos. [Escopos do Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) · [Armazenamento Google](https://support.google.com/googleone/answer/9312312?hl=pt-BR)
 - **Outros serviços.** Configure um remoto rclone para OneDrive, Dropbox, S3, WebDAV ou outro [provedor compatível](https://rclone.org/overview/), e informe `--remote nome:pasta`. Cada perfil usa uma raiz remota e um conjunto de raízes locais explícitas. Para conectar outro perfil, acrescente `--profile nome`.
-- **Recuperação.** A primeira configuração cria um cofre restic em `.nimbario-vault`. Guarde em segurança o arquivo de senha informado no setup. Para abrir o mesmo cofre em outro computador, configure o mesmo remoto e passe a senha original com `nimbario setup --password-file caminho-da-copia`. Os tokens OAuth ficam na configuração do rclone. A busca de projetos é reconstruída a partir dos snapshots remotos.
-- **Consentimento.** Se o cliente OAuth externo estiver em modo **Testing**, o token do Drive em geral expira em sete dias. Uma falha de autorização pede reconexão com `rclone config reconnect drive:`. O restante do uso acontece pelo CLI ou pelo MCP. [Expiração de tokens Google](https://developers.google.com/identity/protocols/oauth2#expiration)
+- **Recuperação.** A primeira configuração cria um cofre restic em `.nimbario-vault`. Guarde em segurança a senha do perfil, em `~/.local/state/nimbario/default.password` por padrão. Para abrir o mesmo cofre em outro computador, use o mesmo cliente OAuth e acrescente `--password-file caminho-da-copia` ao comando de login. Os tokens OAuth ficam na configuração privada do rclone para o perfil. A busca de projetos é reconstruída a partir dos snapshots remotos.
+- **Consentimento.** Abra o link no navegador do mesmo computador em que o Nimbário roda. O callback do rclone usa `127.0.0.1:53682` e o link expira em dez minutos. Se o cliente OAuth externo estiver em modo **Testing**, o token do Drive em geral expira em sete dias. Perfis criados pelo login guiado usam `rclone --config ~/.local/state/nimbario/drive-login-default/rclone.conf config reconnect drive:` para reconectar, ajustando o caminho para seu perfil. [Expiração de tokens Google](https://developers.google.com/identity/protocols/oauth2#expiration)
 
 ## Usar com um agente
 
-Instale ou aponte o agente para o executável `nimbario`. O servidor MCP roda localmente via `stdio`, sem porta aberta. O agente usa `connection_status` no primeiro contato e recebe `SETUP_REQUIRED` caso a conta ainda precise ser autorizada.
+Instale ou aponte o agente para o executável `nimbario`. O servidor MCP roda localmente via `stdio`. O agente usa `connection_status` no primeiro contato e chama `start_drive_login` para devolver o link quando a conta precisa ser autorizada. Com `open_browser=true`, ele abre a aba neste computador quando você pedir. Depois de entrar, peça ao agente para checar `drive_login_status`. Se a credencial OAuth ainda não tiver sido configurada, o agente recebe o link do Google Cloud e o comando de configuração. Digite senha e dê consentimento no navegador. Guarde o JSON e os tokens no computador.
 
 **Codex CLI**
 

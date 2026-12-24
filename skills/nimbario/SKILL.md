@@ -3,7 +3,7 @@ name: nimbario
 description: Use Nimbário to store, search, and restore cloud project backups, organize ordinary Drive files, queue unattended uploads or downloads, report storage and estimates, or offer verified local disk-space release.
 ---
 
-Call `connection_status` on first use. If it returns `SETUP_REQUIRED`, give the user the setup command with the intended local root. The user finishes OAuth in a browser and supplies repository credentials through the terminal. If the MCP server itself is missing, help register `nimbario mcp` over stdio in the current client.
+Call `connection_status` on first use. For Google Drive, call `start_drive_login` and share `login_url`. Set `open_browser` only if the user requests a tab. If credentials are required, share the returned Google Cloud link and terminal command. The user registers their desktop OAuth JSON and local roots on their computer, then consents in their browser. Check `drive_login_status` after they finish. If the MCP server itself is missing, help register `nimbario mcp` over stdio in the current client.
 
 Use `search_projects` to resolve a project and version. Use `archive_files` and `read_archive_file` for targeted inspection. Use `restore_project` when the task needs an editable folder. Use `remote_files`, `remote_mkdir`, `remote_move`, `upload`, and `download` for ordinary visible files in the connected account.
 

@@ -316,7 +316,7 @@ def restore(profile, job_id, args):
 def raw(profile, job_id, kind, args):
     def copy(source, target, directory):
         command = ["copy", "--create-empty-src-dirs"] if directory else ["copyto"]
-        run_tracked(job_id, s.rclone(*command, "--checksum", "--use-json-log", "--log-level", "INFO",
+        run_tracked(job_id, profile.rclone(*command, "--checksum", "--use-json-log", "--log-level", "INFO",
                                      "--stats", "1s", "--stats-log-level", "NOTICE", str(source), str(target)), network=True)
 
     if kind == "download":
@@ -340,12 +340,12 @@ def raw(profile, job_id, kind, args):
         raise s.Error("Já há um arquivo ou pasta com esse nome no destino.")
     if kind == "mkdir":
         publish(job_id)
-        run_tracked(job_id, s.rclone("mkdir", target))
+        run_tracked(job_id, profile.rclone("mkdir", target))
     elif kind == "move":
         if s.stat(profile, args["source"]) is None:
             raise s.Error("A origem remota não existe.")
         publish(job_id)
-        run_tracked(job_id, s.rclone("moveto", "--immutable", profile.target(args["source"]), target))
+        run_tracked(job_id, profile.rclone("moveto", "--immutable", profile.target(args["source"]), target))
     else:
         source = profile.local(args["source"])
         directory = source.is_dir()
@@ -353,16 +353,16 @@ def raw(profile, job_id, kind, args):
         staging = profile.target((parent + "/" if parent else "") + ".nimbario-upload-" + job_id)
         try:
             if directory:
-                s.invoke(s.rclone("mkdir", staging))
+                s.invoke(profile.rclone("mkdir", staging))
             copy(source, staging, directory)
             publish(job_id)
             if s.stat(profile, relative) is not None:
                 raise s.Error("O destino apareceu durante o envio. Os arquivos existentes foram preservados.")
             # Keep staged data if publishing fails so it can be inspected or recovered manually.
-            run_tracked(job_id, s.rclone("moveto", "--immutable", staging, target))
+            run_tracked(job_id, profile.rclone("moveto", "--immutable", staging, target))
         except Cancelled:
             with contextlib.suppress(s.Error):
-                s.invoke(s.rclone("purge" if directory else "deletefile", staging))
+                s.invoke(profile.rclone("purge" if directory else "deletefile", staging))
             raise
         except s.Error as exc:
             raise s.Error(f"{exc}\nÁrea temporária do envio: {staging}") from exc

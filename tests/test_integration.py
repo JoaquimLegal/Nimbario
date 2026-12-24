@@ -10,12 +10,19 @@ import tempfile
 import time
 import unittest
 import urllib.request
+import urllib.error
+from urllib.parse import parse_qs, urlencode, urlsplit
 from pathlib import Path
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from nimbario.release import identical
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 class EndToEnd(unittest.TestCase):
@@ -67,6 +74,58 @@ class EndToEnd(unittest.TestCase):
         outcome = self.cli("wait", job["job_id"], check=False)
         self.assertEqual(outcome["state"], "completed", outcome)
         return outcome
+
+    def test_drive_login_returns_live_rclone_link_without_revealing_credentials(self):
+        state = self.root / "drive-login-state"
+        isolated = {"NIMBARIO_HOME": str(state)}
+        secret = "synthetic-desktop-secret"
+        credentials = self.root / "oauth-fixture.json"
+        credentials.write_text(json.dumps({"installed": {
+            "client_id": "000000000000-example.apps.googleusercontent.com", "client_secret": secret,
+        }}))
+        self.assertEqual(self.cli("drive-login", extra_env=isolated)["state"], "credentials_required")
+        started = self.cli("drive-login", "--credentials", credentials, "--root", self.local, extra_env=isolated)
+        self.assertEqual(started["state"], "waiting", started)
+        self.assertNotIn(secret, json.dumps(started))
+        self.assertEqual(self.cli("drive-login", extra_env=isolated)["login_url"], started["login_url"])
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        with self.assertRaises(urllib.error.HTTPError) as redirect:
+            opener.open(started["login_url"], timeout=5)
+        self.assertEqual(redirect.exception.code, 307)
+        google = urlsplit(redirect.exception.headers["Location"])
+        self.assertEqual((google.scheme, google.netloc), ("https", "accounts.google.com"))
+        parameters = parse_qs(google.query)
+        self.assertEqual(parameters["scope"], ["https://www.googleapis.com/auth/drive"])
+        callback = parameters["redirect_uri"][0] + "?" + urlencode({
+            "state": parameters["state"][0], "error": "access_denied",
+        })
+        try:
+            opener.open(callback, timeout=5).close()
+        except urllib.error.HTTPError:
+            pass
+        for _ in range(35):
+            finished = self.cli("drive-login-status", extra_env=isolated)
+            if finished["state"] == "failed":
+                break
+            time.sleep(0.1)
+        self.assertEqual(finished["state"], "failed", finished)
+        self.assertNotIn("login_url", finished)
+        self.assertFalse((state / "default.json").exists())
+        self.assertEqual((state / "drive-login-default/rclone.conf").stat().st_mode & 0o777, 0o600)
+
+    def test_profile_uses_its_private_rclone_config_for_both_executables(self):
+        with tempfile.TemporaryDirectory(dir=self.root, prefix="config path ") as folder:
+            path = Path(folder) / "rclone.conf"
+            shutil.copyfile(self.env["RCLONE_CONFIG"], path)
+            separate = {"NIMBARIO_HOME": str(self.root / "private-config-state"), "RCLONE_CONFIG": "/dev/null"}
+            script = (
+                "import sys; from nimbario import storage as s; "
+                "p, r = sys.argv[1:]; s.setup('private', 'network:other', [r], rclone_config=p); "
+                "assert s.space(s.load('private'))['counted']['files'] > 0"
+            )
+            result = subprocess.run([sys.executable, "-c", script, str(path), str(self.local)],
+                                    capture_output=True, text=True, timeout=40, env={**self.env, **separate})
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_network_archive_mcp_background_and_vault_reconnect(self):
         self.assertEqual(self.cli("doctor")["code"], "SETUP_REQUIRED")
@@ -121,6 +180,7 @@ class EndToEnd(unittest.TestCase):
                     await session.initialize()
                     tools = await session.list_tools()
                     self.assertIn("download", {tool.name for tool in tools.tools})
+                    self.assertIn("start_drive_login", {tool.name for tool in tools.tools})
                     doc = await session.call_tool("connection_status")
                     self.assertTrue(doc.structuredContent["ready"])
                     archived = await session.call_tool("read_archive_file", {"project": "demo", "path": "notes/spec.txt"})

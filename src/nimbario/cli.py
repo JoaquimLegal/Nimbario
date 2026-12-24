@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
 
-from . import jobs
+from . import drive_login, jobs
 from . import storage as s
 
 
@@ -31,6 +31,16 @@ def parser():
     setup.add_argument("--root", action="append", required=True)
     setup.add_argument("--password-file")
     setup.add_argument("--configure", action="store_true", help="Abre o rclone config no terminal antes de conectar")
+    drive = add("drive-login", "Gerar o link de autorização do Google Drive", profile=True)
+    drive.add_argument("--credentials", help="JSON do cliente OAuth do tipo App para computador")
+    drive.add_argument("--root", action="append", help="Pasta local autorizada para o perfil")
+    drive.add_argument("--scope", choices=("drive", "drive.file"), default="drive")
+    drive.add_argument("--password-file", help="Senha original se o Drive já contém um cofre Nimbário")
+    drive.add_argument("--open", action="store_true", dest="open_browser", help="Abrir o link no navegador local")
+    add("drive-login-status", "Consultar a autorização do Google Drive", profile=True)
+    internal_login = add("_drive_login", "Executar uma autorização local em andamento", profile=False)
+    internal_login.add_argument("profile")
+    internal_login.add_argument("lock_fd", type=int)
     add("doctor", "Ver o estado da conexão", profile=True)
     add("mcp", "Iniciar o servidor MCP via stdio")
     backup = add("backup", "Guardar uma versão do projeto em segundo plano", profile=True)
@@ -161,6 +171,17 @@ def dispatch(args):
     if command == "_worker":
         jobs.worker(args.id)
         return
+    if command == "_drive_login":
+        drive_login.worker(args.profile, args.lock_fd)
+        return
+    if command == "drive-login":
+        if args.credentials:
+            drive_login.prepare(profile_name, args.credentials, args.root or (), args.scope, args.password_file)
+        elif args.root or args.password_file:
+            raise s.Error("Para registrar pastas autorizadas ou a senha, informe --credentials.")
+        return drive_login.begin(profile_name, args.open_browser)
+    if command == "drive-login-status":
+        return drive_login.status(profile_name)
     if command == "setup":
         if args.configure:
             if not sys.stdin.isatty():

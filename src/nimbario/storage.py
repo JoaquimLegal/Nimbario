@@ -89,6 +89,7 @@ class Profile:
     name: str
     remote: str
     roots: tuple[Path, ...]
+    rclone_config: Path | None = None
 
     @property
     def password(self):
@@ -101,11 +102,20 @@ class Profile:
         return self.remote + ("/" if tail and not self.remote.endswith((":", "/")) else "") + tail
 
     def restic(self, *args):
+        import shlex
+
+        config = ["-o", "rclone.args=" + shlex.join([
+            "serve", "restic", "--stdio", "--b2-hard-delete", "--config", str(self.rclone_config),
+        ])] if self.rclone_config else []
         return [
             binary("restic"), "-r", "rclone:" + self.target(VAULT, internal=True),
             "--password-file", str(self.password), "--retry-lock", "2m", "-o", "rclone.program=" + binary("rclone"),
-            *args,
+            *config, *args,
         ]
+
+    def rclone(self, *args):
+        config = ("--config", str(self.rclone_config)) if self.rclone_config else ()
+        return rclone(*config, *args)
 
     def local(self, path):
         original = Path(path).expanduser().absolute()
@@ -133,19 +143,20 @@ def load(name="default"):
         raise Error("Primeira conexão necessária. Execute nimbario setup --root /pasta/autorizada.")
     try:
         data = json.loads(path.read_text())
-        return Profile(name, data["remote"], tuple(Path(root) for root in data["roots"]))
+        config = Path(data["rclone_config"]) if data.get("rclone_config") else None
+        return Profile(name, data["remote"], tuple(Path(root) for root in data["roots"]), config)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise Error("O arquivo do perfil está inválido.") from exc
 
 
 def stat(profile, path, *, internal=False):
-    result = invoke(rclone("lsjson", "--stat", profile.target(path, internal=internal)), allowed=(0, 3, 4))
+    result = invoke(profile.rclone("lsjson", "--stat", profile.target(path, internal=internal)), allowed=(0, 3, 4))
     if result.returncode:
         return None
     return result_json(result)
 
 
-def setup(name, remote, roots, password_file=None):
+def setup(name, remote, roots, password_file=None, *, rclone_config=None):
     config = profile_path(name)
     if config.exists():
         raise Error("Esse perfil já existe. Use outro nome para conectar um repositório diferente.")
@@ -154,13 +165,13 @@ def setup(name, remote, roots, password_file=None):
     if not re.fullmatch(r"[\w .-]+:[^\r\n\x00]*", remote) or remote.startswith(("-", " ")):
         raise Error("Informe um remoto já configurado no rclone, como drive: ou s3:meu-bucket.")
     remote_name = remote.split(":", 1)[0] + ":"
-    remotes = invoke(rclone("listremotes")).stdout.decode().splitlines()
-    if remote_name not in remotes:
-        raise Error(f"Configure {remote_name} pelo rclone config e execute o setup novamente.")
     local_roots = tuple(Path(path).expanduser().resolve(strict=True) for path in roots)
     if not local_roots or not all(path.is_dir() for path in local_roots):
         raise Error("Autorize pelo menos uma pasta local existente.")
-    profile = Profile(name, remote, local_roots)
+    profile = Profile(name, remote, local_roots, Path(rclone_config) if rclone_config else None)
+    remotes = invoke(profile.rclone("listremotes")).stdout.decode().splitlines()
+    if remote_name not in remotes:
+        raise Error(f"Configure {remote_name} pelo rclone config e execute o setup novamente.")
     exists = stat(profile, VAULT + "/config", internal=True) is not None
     if password_file:
         password = Path(password_file).expanduser().read_text().strip()
@@ -174,7 +185,8 @@ def setup(name, remote, roots, password_file=None):
         raise Error("A senha do repositório deve caber em uma linha.")
     private_file(profile.password, password + "\n")
     invoke(profile.restic("cat", "config") if exists else profile.restic("init"))
-    private_file(config, json.dumps({"remote": profile.remote, "roots": list(map(str, local_roots))}))
+    private_file(config, json.dumps({"remote": profile.remote, "roots": list(map(str, local_roots)),
+                                    "rclone_config": rclone_config and str(rclone_config)}))
     return {"profile": name, "remote": profile.remote, "roots": list(map(str, local_roots)),
             "password_file": str(profile.password), "existing_vault": exists}
 
@@ -184,7 +196,7 @@ def doctor(name):
     if not profile_path(name).is_file():
         return {
             "ready": False, "profile": name, "tools": tools, "code": "SETUP_REQUIRED",
-            "message": "Esta é a primeira conexão. Configure o provedor com rclone config e autorize sua conta no navegador.",
+            "message": "Conecte o Google Drive com nimbario drive-login ou configure outro provedor com rclone config.",
             "next_command": f"nimbario setup --profile {name} --remote drive: --root /pasta/autorizada",
         }
     profile = load(name)
@@ -200,7 +212,7 @@ def space(profile, path=None):
     warnings = []
     quota = {}
     try:
-        quota = result_json(invoke(rclone("about", "--json", profile.target()))) or {}
+        quota = result_json(invoke(profile.rclone("about", "--json", profile.target()))) or {}
     except Error as exc:
         warnings.append(str(exc))
     used = None
@@ -211,7 +223,7 @@ def space(profile, path=None):
     elif "used" in quota:
         used = quota["used"]
     target = profile.target(path) if path is not None else profile.target(VAULT, internal=True)
-    counted = result_json(invoke(rclone("size", "--json", target)))
+    counted = result_json(invoke(profile.rclone("size", "--json", target)))
     return {
         "quota": {key: metric(val) for key, val in {
             "total": quota.get("total"), "used": used, "free": quota.get("free"),
@@ -225,7 +237,7 @@ def space(profile, path=None):
 
 
 def raw_list(profile, path, limit):
-    rows = result_json(invoke(rclone("lsjson", profile.target(path))))
+    rows = result_json(invoke(profile.rclone("lsjson", profile.target(path))))
     rows = [row for row in rows if row["Name"].casefold() != VAULT.casefold()]
     rows.sort(key=lambda row: (not row["IsDir"], row["Name"].casefold()))
     return {"items": [

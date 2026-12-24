@@ -1,35 +1,35 @@
 # Nimbário
 
-Guarde projetos na nuvem, envie arquivos comuns e deixe a IA recuperar apenas o que ela precisa. O Nimbário conecta agentes pelo MCP e executa transferências em segundo plano, mesmo que o chat seja fechado.
+Archive projects in the cloud, transfer files, and let AI agents retrieve just what they need. Nimbário connects to agents over MCP and runs transfers in the background, even after the chat closes.
 
-## Instalar no Linux
+## Install on Linux
 
-Requer Python 3.11+, [uv](https://docs.astral.sh/uv/), [rclone](https://rclone.org/install/) e [restic](https://restic.net/).
+Requires Python 3.11+, [uv](https://docs.astral.sh/uv/), [rclone](https://rclone.org/install/), and [restic](https://restic.net/).
 
 ```bash
 uv tool install 'git+https://github.com/JoaquimLegal/Nimbario.git@v0.1.1'
 nimbario doctor
 ```
 
-Em uma cópia local, use `uv sync` e `uv run nimbario`, ou `uv tool install --editable .` para instalar o comando no seu PATH.
+From a local checkout, use `uv sync` and `uv run nimbario`. To put the command on your PATH, run `uv tool install --editable .`.
 
-## Primeira conexão
+## Connect your account
 
-Use sua conta do Google existente. Habilite a Drive API, crie um cliente OAuth do tipo **App para computador** no Google Cloud e baixe o JSON. Na primeira configuração, indique o arquivo e a pasta que a IA pode usar. O Nimbário abre a aba e também imprime o link de login. [Credenciais do Google Cloud](https://console.cloud.google.com/apis/credentials) · [Credencial própria no rclone](https://rclone.org/drive/#making-your-own-client-id)
+Use your existing Google account. Enable the Drive API, create a **Desktop app** OAuth client in Google Cloud, and download its JSON file. On first setup, pass the file and an existing local directory the agent may access. Nimbário opens your browser and prints the sign-in link. [Google Cloud credentials](https://console.cloud.google.com/apis/credentials) · [Create an rclone OAuth client](https://rclone.org/drive/#making-your-own-client-id)
 
 ```bash
-nimbario drive-login --credentials ~/Downloads/cliente.json --root ~/Projetos --open
+nimbario drive-login --credentials ~/Downloads/client.json --root ~/projects --open
 nimbario drive-login-status
 ```
 
-- **Acesso à conta.** O escopo padrão `drive` permite listar e organizar todos os arquivos acessíveis à sua conta. Para limitar o acesso aos arquivos autorizados ao aplicativo, use `--scope drive.file` e mantenha o mesmo cliente OAuth em outras instalações. A conta gratuita compartilha até 15 GB entre Drive, Gmail e Fotos. [Escopos do Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) · [Armazenamento Google](https://support.google.com/googleone/answer/9312312?hl=pt-BR)
-- **Outros serviços.** Configure um remoto rclone para OneDrive, Dropbox, S3, WebDAV ou outro [provedor compatível](https://rclone.org/overview/), e informe `--remote nome:pasta`. Cada perfil usa uma raiz remota e um conjunto de raízes locais explícitas. Para conectar outro perfil, acrescente `--profile nome`.
-- **Recuperação.** A primeira configuração cria um cofre restic em `.nimbario-vault`. Guarde em segurança a senha do perfil, em `~/.local/state/nimbario/default.password` por padrão. Para abrir o mesmo cofre em outro computador, use o mesmo cliente OAuth e acrescente `--password-file caminho-da-copia` ao comando de login. Os tokens OAuth ficam na configuração privada do rclone para o perfil. A busca de projetos é reconstruída a partir dos snapshots remotos.
-- **Consentimento.** Abra o link no navegador do mesmo computador em que o Nimbário roda. O callback do rclone usa `127.0.0.1:53682` e o link expira em dez minutos. Se o cliente OAuth externo estiver em modo **Testing**, o token do Drive em geral expira em sete dias. Perfis criados pelo login guiado usam `rclone --config ~/.local/state/nimbario/drive-login-default/rclone.conf config reconnect drive:` para reconectar, ajustando o caminho para seu perfil. [Expiração de tokens Google](https://developers.google.com/identity/protocols/oauth2#expiration)
+- **Account access.** The default `drive` scope lets Nimbário list and organize all files your account can access. To restrict access to files authorized for the app, pass `--scope drive.file` and use the same OAuth client on other installations. A free Google account shares up to 15 GB across Drive, Gmail, and Photos. [Drive OAuth scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) · [Google storage](https://support.google.com/googleone/answer/9312312?hl=en)
+- **Other providers.** Configure an rclone remote for OneDrive, Dropbox, S3, WebDAV, or another supported provider. Run `nimbario setup --remote name:folder --root ~/projects`. Each profile defines a remote root and the local directories it can access. Use `--profile NAME` to connect an additional profile. [Supported providers](https://rclone.org/overview/)
+- **Recovery.** Setup creates a restic repository at `.nimbario-vault`. Keep a secure copy of the profile password, stored at `~/.local/state/nimbario/default.password` by default. To open the same repository on another computer, use the same OAuth client and append `--password-file PATH` to the login command. OAuth tokens stay in the profile's private rclone configuration. Nimbário rebuilds project search from the remote snapshots.
+- **Consent and reconnection.** Open the link on the computer running Nimbário. The rclone callback uses `127.0.0.1:53682`, and the link expires after ten minutes. If your external OAuth client is in **Testing** mode, the Drive refresh token generally expires after seven days. To reconnect the default profile created by guided sign-in, run `rclone --config ~/.local/state/nimbario/drive-login-default/rclone.conf config reconnect drive:`. Adjust the configuration path for other profiles. [Google OAuth token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)
 
-## Usar com um agente
+## Connect an AI agent
 
-Instale ou aponte o agente para o executável `nimbario`. O servidor MCP roda localmente via `stdio`. O agente usa `connection_status` no primeiro contato e chama `start_drive_login` para devolver o link quando a conta precisa ser autorizada. Com `open_browser=true`, ele abre a aba neste computador quando você pedir. Depois de entrar, peça ao agente para checar `drive_login_status`. Se a credencial OAuth ainda não tiver sido configurada, o agente recebe o link do Google Cloud e o comando de configuração. Digite senha e dê consentimento no navegador. Guarde o JSON e os tokens no computador.
+The local MCP server runs over `stdio`. On first use, the agent calls `connection_status`. If your Drive needs authorization, `start_drive_login` returns a link and can open it on this computer when you ask. Once you sign in, the agent can confirm the connection with `drive_login_status`. If the OAuth client has yet to be configured, the agent gets the Google Cloud link and the setup command. Enter your credentials in the browser, and keep the OAuth JSON and tokens on your computer.
 
 **Codex CLI**
 
@@ -47,7 +47,7 @@ claude mcp get nimbario
 
 **OpenCode**
 
-Acrescente a entrada `nimbario` em `mcp` no seu `opencode.json` ou `~/.config/opencode/opencode.json`.
+Add the `nimbario` entry under `mcp` in your `opencode.json` or `~/.config/opencode/opencode.json`.
 
 ```json
 {
@@ -62,59 +62,59 @@ Acrescente a entrada `nimbario` em `mcp` no seu `opencode.json` ou `~/.config/op
 }
 ```
 
-Para outro agente, configure um servidor MCP local com comando `nimbario` e argumento `mcp`. Use o caminho absoluto do executável se o cliente tiver um PATH diferente. A [skill opcional](skills/nimbario/SKILL.md) ensina ao agente como preparar o primeiro acesso, tratar tarefas longas e oferecer a liberação de espaço.
+For other clients, configure a local MCP server with the command `nimbario` and argument `mcp`. Use the executable's absolute path if the client uses a different PATH. The optional agent skill covers onboarding, background jobs, and freeing local disk space. [Nimbário skill](skills/nimbario/SKILL.md)
 
-## Arquivos comuns e backups
+## Files and project backups
 
-| Operação | Exemplo |
+| Operation | Example |
 |---|---|
-| Ver armazenamento | `nimbario space` |
-| Criar uma pasta no Drive | `nimbario mkdir projetos` |
-| Listar uma pasta | `nimbario ls projetos` |
-| Enviar um arquivo | `nimbario upload ~/Projetos/relatorio.pdf projetos/relatorio.pdf` |
-| Mover um arquivo na conta | `nimbario move projetos/relatorio.pdf arquivo/relatorio.pdf` |
-| Baixar para um caminho novo | `nimbario download arquivo/relatorio.pdf ~/Projetos/recuperado.pdf` |
-| Guardar um projeto com versões | `nimbario backup ~/Projetos/MeuApp --project meu-app --description 'Protótipo final'` |
-| Encontrar projetos | `nimbario search protótipo` |
-| Ver arquivos de uma versão | `nimbario files meu-app --prefix src` |
-| Ler um arquivo pequeno | `nimbario read meu-app README.md` |
-| Restaurar apenas um caminho | `nimbario restore meu-app ~/Projetos/revisao --path src/main.py` |
-| Restaurar uma versão inteira | `nimbario restore meu-app ~/Projetos/restaurado --version ID_DA_VERSAO` |
+| Check storage | `nimbario space` |
+| Create a folder | `nimbario mkdir projects` |
+| List a folder | `nimbario ls projects` |
+| Upload a file | `nimbario upload ~/projects/report.pdf projects/report.pdf` |
+| Move a remote file | `nimbario move projects/report.pdf archive/report.pdf` |
+| Download to a new path | `nimbario download archive/report.pdf ~/projects/recovered.pdf` |
+| Save a project version | `nimbario backup ~/projects/MyApp --project my-app --description 'Final prototype'` |
+| Find projects | `nimbario search prototype` |
+| List files in a version | `nimbario files my-app --prefix src` |
+| Read a small text file | `nimbario read my-app README.md` |
+| Restore one path | `nimbario restore my-app ~/projects/review --path src/main.py` |
+| Restore a full version | `nimbario restore my-app ~/projects/restored --version VERSION_ID` |
 
-Arquivos comuns ficam visíveis no provedor. Os backups usam o formato criptografado do restic. Cada versão publicada guarda o mesmo projeto com deduplicação e compressão. A busca por nome e descrição retorna a versão e a data. A prévia lê texto UTF-8 até 64 KiB. O backup padrão exclui `.env`, `.env.*`, `*.pem`, `*.key`, `.venv`, `node_modules` e `__pycache__`. Use `--full` quando quiser incluir tudo. O cofre, o estado do aplicativo e as credenciais ficam fora do acesso de arquivos comuns.
+Regular files stay visible in the storage provider. Project snapshots use restic's encrypted format, with deduplication and compression. Searching by name or description returns the version and date. You can preview UTF-8 text up to 64 KiB. Backups exclude `.env`, `.env.*`, `*.pem`, `*.key`, `.venv`, `node_modules`, and `__pycache__` by default. Pass `--full` to include everything. The repository, local application state, and credentials are reserved for the backup workflow.
 
-## Tarefas, avisos e estimativas
+## Jobs, notifications, and estimates
 
-Envio, download, backup e restauração retornam um `job_id`. O processo continua separado do agente, enquanto o computador estiver ligado. Em um terminal, use `nimbario status ID`, `nimbario wait ID`, `nimbario cancel ID` ou `nimbario retry ID`. O MCP expõe as mesmas operações e um histórico de conclusão. O cancelamento pode ser solicitado até a fase de publicação do destino.
+Uploads, downloads, backups, and restores return a `job_id`. Jobs run independently of the agent while the computer is on. Use `nimbario status ID`, `nimbario wait ID`, `nimbario cancel ID`, or `nimbario retry ID` from a terminal. MCP provides the same actions and a completion history. You can request cancellation until the job begins publishing its final result.
 
-- **Aviso na hora.** No desktop Linux com `notify-send` e sessão D-Bus, o processo envia uma notificação ao terminar. Defina `NIMBARIO_NOTIFICATIONS=0` para desligar os avisos de desktop.
-- **Histórico durável.** `nimbario events` lista os eventos desde um cursor. `nimbario events --follow` mantém um stream JSONL local. Nenhuma dessas operações chama um modelo.
-- **Retomar uma conversa por opção.** `nimbario events --follow --agent codex --session ID_DA_CONVERSA --cursor ~/.local/state/nimbario-codex.cursor` usa a CLI do agente para gerar um único aviso por evento recebido. Também aceita `--agent claude` e `--agent opencode`. Inicie o receptor no workspace da conversa. Use `--job ID` para receber somente o resultado de uma tarefa ou `--profile nome` para filtrar um perfil. Isso usa o modelo apenas quando a tarefa termina, e depende de uma sessão retomável e autenticada no cliente.
-- **Aviso em qualquer outro cliente.** `nimbario events --follow --cursor ~/.local/state/nimbario-events.cursor --exec /caminho/receptor` entrega cada evento ao executável local por stdin. O cursor só avança depois que o receptor retorna sucesso. Se o receptor falhar, o mesmo evento pode ser entregue de novo. Use `event_id` para deduplicar. MCP via stdio funciona dentro da sessão do cliente. A retomada do chat é feita pelo receptor escolhido.
-- **Estimativa.** `nimbario estimate 10000000000 --rate-mbps 100` estima 800 segundos para 10 GB a 100 Mb/s. Sem taxa informada, usa registros das transferências recentes da mesma direção e perfil. Antes de existir uma amostra, o valor fica indisponível. Arquivamento restic mostra progresso de processamento. Envio e download de arquivos comuns mostram métricas de transferência quando o rclone as reporta.
-- **Cota.** `space` mostra o total, o uso e o espaço livre quando o provedor informa esses dados, o espaço ocupado pelo repositório e o horário da leitura. `space projetos` mede uma pasta comum. A resposta inclui bytes e GB decimais. A ocupação do cofre mede objetos armazenados, e o tamanho lógico de uma versão mede os arquivos recuperáveis daquela versão.
+- **Desktop notifications.** On Linux with `notify-send` and a D-Bus session, Nimbário sends a notification when a job finishes. Set `NIMBARIO_NOTIFICATIONS=0` to disable desktop notifications.
+- **Event history.** `nimbario events` reads events after a cursor. `nimbario events --follow` streams local JSONL. Both operate without calling a model.
+- **Resume an agent conversation.** Start `nimbario events --follow --agent codex --session SESSION_ID --cursor ~/.local/state/nimbario-codex.cursor` from the conversation's workspace. The receiver uses the agent CLI to deliver one notice per event. It also supports `--agent claude` and `--agent opencode`. Use `--job ID` for a single job or `--profile NAME` to filter by profile. The receiver only calls the model when a job finishes and requires an authenticated session that the client can resume.
+- **Use a custom receiver.** `nimbario events --follow --cursor ~/.local/state/nimbario-events.cursor --exec /path/to/receiver` passes each event to a local executable on stdin. The cursor advances after the receiver succeeds. A failed delivery can be retried, so use `event_id` to deduplicate. The receiver handles chat resumption for your client.
+- **Estimate transfer time.** `nimbario estimate 10000000000 --rate-mbps 100` estimates 800 seconds for 10 GB at 100 Mb/s. If you omit the rate, Nimbário uses recent transfers in the same direction and profile when samples exist. Restic reports backup processing progress. Regular uploads and downloads show network metrics when rclone provides them.
+- **Check storage quota.** `nimbario space` reports provider capacity, usage, and remaining space when available, along with repository size and the time measured. `nimbario space projects` measures a regular remote folder. Results are given in bytes and decimal GB. Repository size counts stored objects. The logical size of a version measures the files that can be restored from it.
 
-O worker mantém tarefas e eventos num SQLite local em `~/.local/state/nimbario` ou `NIMBARIO_HOME`. Os backups usam bloqueios do restic e as tarefas são serializadas por perfil na mesma instalação. Uma falha pode deixar um envio temporário no provedor, identificado no erro da tarefa. Após desligar ou perder conexão, consulte o estado e repita a operação se necessário. A retomada de cada byte depois de reiniciar depende do provedor e do transporte.
+The worker stores jobs and events in SQLite under `~/.local/state/nimbario` or `NIMBARIO_HOME`. Restic locks the repository, and each installation runs one job at a time per profile. A failed upload may leave a temporary copy, identified in the job error. After a shutdown or network interruption, check the job and retry if needed. Whether a transfer can resume byte for byte depends on the storage provider and transport.
 
-## Liberar espaço com verificação
+## Free local disk space
 
-Quando um backup completo termina, o agente já pode oferecer a liberação de espaço. Faça a liberação em um terminal interativo.
+After a full backup, the agent can offer to free local disk space. Run the release command in an interactive terminal.
 
 ```bash
-nimbario backup ~/Projetos/MeuApp --project meu-app --full
-nimbario wait ID_DA_TAREFA
-nimbario release-local meu-app ~/Projetos/MeuApp --version ID_DA_VERSAO
+nimbario backup ~/projects/MyApp --project my-app --full
+nimbario wait JOB_ID
+nimbario release-local my-app ~/projects/MyApp --version VERSION_ID
 ```
 
-A versão é restaurada temporariamente e comparada com a pasta local. A operação exige espaço temporário suficiente para a verificação. Depois de conferir e confirmar, a cópia vai para a lixeira do sistema. O espaço volta quando os itens forem removidos da lixeira. Para recuperar o espaço imediatamente, feche o projeto e use `--permanent` com a confirmação explícita `APAGAR`. Se os arquivos tiverem mudado, a liberação é interrompida. O MCP oferece o comando para o usuário e preserva a confirmação no terminal.
+Nimbário restores the version to a temporary directory and compares it with the current local project. This requires enough space for the temporary copy. After confirmation, the local project moves to the system trash. Empty the trash to reclaim the space. To reclaim space immediately, close the project, pass `--permanent`, and type the exact confirmation word `APAGAR`. The operation stops if files have changed. The MCP tool provides the command, and the terminal handles confirmation.
 
-## Verificar a instalação
+## Verify your installation
 
 ```bash
 uv run python -m unittest discover -s tests -v
 uv build
 ```
 
-O teste integra a CLI, um servidor MCP via stdio e rclone/restic apontados para WebDAV em loopback. Confere arquivos restaurados, versões anteriores, reconexão com cache novo, cancelamento, conclusão fora da sessão MCP e entrega ao receptor com cursor. A primeira sessão autorizada no Google Drive é validada na conta do usuário. Cota e velocidade variam com o provedor e a conexão.
+The integration tests exercise the CLI, the stdio MCP server, and rclone and restic against WebDAV on loopback. They check restored files, earlier versions, reconnection with a fresh cache, cancellation, completion after the MCP session closes, and cursor-based event delivery. The OAuth test verifies the rclone redirect to Google and the cancellation path. Signing in, checking quota, and measuring real transfer speeds require authorizing your own storage account.
 
-[Configuração MCP do Codex](https://developers.openai.com/codex/mcp) · [Claude Code](https://code.claude.com/docs/en/mcp) · [OpenCode](https://opencode.ai/docs/mcp-servers/) · [restic com rclone](https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html#other-services-via-rclone)
+[Codex MCP setup](https://developers.openai.com/codex/mcp) · [Claude Code](https://code.claude.com/docs/en/mcp) · [OpenCode](https://opencode.ai/docs/mcp-servers/) · [Restic with rclone](https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html#other-services-via-rclone)
